@@ -8,6 +8,11 @@ inputs:
   version:
     description: 'Version of Soup to install, defaults to latest if not set'
     required: false
+    default: 'latest'
+  token:
+    description: 'Token used to authenticate GitHub API requests and avoid the anonymous rate limit. Defaults to the workflow token on github.com'
+    required: false
+    default: ${{ github.server_url == 'https://github.com' && github.token || '' }}
 outputs:
   soupPath:
     description: 'The resulting location of the Soup installation'

@@ -1,12 +1,12 @@
 {
-    "compilerOptions": {
-    "target": "es6",
-    "module": "commonjs",
+  "compilerOptions": {
+    "target": "es2024",
+    "module": "nodenext",
+    "types": ["node"],
     "outDir": "./lib",
     "rootDir": "./src",
-    "strict": true,
-    "noImplicitAny": true,
-    "esModuleInterop": true
+    "strict": true
   },
-  "exclude": ["node_modules", "**/*.test.ts"]
+  "include": ["src"],
+  "exclude": ["**/*.test.ts"]
 }

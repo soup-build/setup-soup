@@ -1,9 +1,9 @@
 import * as core from "@actions/core";
 import * as tc from "@actions/tool-cache";
-import * as thc from "typed-rest-client/HttpClient";
-import { IHeaders } from "typed-rest-client/Interfaces";
-import os from "os";
-import path from "path";
+import { HttpClient } from "@actions/http-client";
+import { BearerCredentialHandler } from "@actions/http-client/lib/auth";
+import os from "node:os";
+import path from "node:path";
 
 interface Asset {
   name: string;
@@ -19,65 +19,49 @@ export interface Release {
   zipball_url: string;
 }
 
-async function getLatestRelease(): Promise<Release> {
-  const headers: IHeaders = {
-    Accept: "application/vnd.github.v3+json",
-  };
+async function getRelease(version: string, token: string): Promise<Release> {
+  const releasesUrl = "https://api.github.com/repos/soup-build/soup/releases";
+  const url =
+    version === "latest"
+      ? `${releasesUrl}/latest`
+      : `${releasesUrl}/tags/${encodeURIComponent(version)}`;
 
-  const GitHubApiUrl = "https://api.github.com";
-  const soupRepoPath = "soup-build/soup";
-  const url = `${GitHubApiUrl}/repos/${soupRepoPath}/releases/latest`;
+  // Anonymous requests share a small per IP rate limit, so authenticate when possible
+  const handlers = token ? [new BearerCredentialHandler(token)] : [];
+  const httpClient = new HttpClient("setup-soup", handlers, {
+    allowRetries: true,
+    maxRetries: 3,
+  });
 
-  const httpClient: thc.HttpClient = new thc.HttpClient("github-api");
-  const response = await httpClient.get(url, headers);
+  const response = await httpClient.get(url, {
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+  });
+  const statusCode = response.message.statusCode;
+  const responseBody = await response.readBody();
 
-  if (response.message.statusCode !== 200) {
-    throw new Error(`${url} failed: ${response.message.statusCode}`);
+  if (statusCode !== 200) {
+    let message = `${url} failed: ${statusCode} ${responseBody}`;
+    if (response.message.headers["x-ratelimit-remaining"] === "0") {
+      message += token
+        ? " (GitHub API rate limit exceeded)"
+        : " (GitHub API rate limit exceeded for anonymous requests, set the 'token' input to authenticate)";
+    }
+    throw new Error(message);
   }
 
-  const responseBody = await response.readBody();
-  const result: Release = JSON.parse(responseBody.toString());
-
-  return result;
-}
-
-async function getTagRelease(tag: string): Promise<Release> {
-  const headers: IHeaders = {
-    Accept: "application/vnd.github.v3+json",
-  };
-
-  const GitHubApiUrl = "https://api.github.com";
-  const soupRepoPath = "soup-build/soup";
-  const url = `${GitHubApiUrl}/repos/${soupRepoPath}/releases/tags/${tag}`;
-
-  const httpClient: thc.HttpClient = new thc.HttpClient("github-api");
-  const response = await httpClient.get(url, headers);
-
-  if (response.message.statusCode !== 200) {
-    throw new Error(`${url} failed: ${response.message.statusCode}`);
-  }
-
-  const responseBody = await response.readBody();
-  const result: Release = JSON.parse(responseBody.toString());
-
-  return result;
+  return JSON.parse(responseBody) as Release;
 }
 
 export async function run(): Promise<void> {
   try {
     // Load the requested version and attempt to retrieve it from the releases
-    const version = core.getInput("version");
-    console.log(`Setup Soup Version: ${version}`);
-    let activeRelease: Release;
-    if (version === "latest") {
-      console.log(`Get Latest Release`);
-      activeRelease = await getLatestRelease();
-    } else {
-      console.log(`Get Release for provided tag`);
-      activeRelease = await getTagRelease(version);
-    }
+    const version = core.getInput("version") || "latest";
+    const token = core.getInput("token");
+    core.info(`Setup Soup Version: ${version}`);
+    const activeRelease = await getRelease(version, token);
 
-    console.log(`Using Release: ${activeRelease.name}`);
+    core.info(`Using Release: ${activeRelease.name}`);
 
     let system = "";
     let archiveExtension = "";
@@ -91,12 +75,12 @@ export async function run(): Promise<void> {
         archiveExtension = "tar.gz";
         break;
       default:
-        core.error(`Unknown host operating system: ${os.platform()}`);
+        throw new Error(`Unknown host operating system: ${os.platform()}`);
     }
 
     const architecture = os.arch();
     const archiveFileName = `soup-build-${system}-${architecture}.${archiveExtension}`;
-    console.log(`Using Archive: ${archiveFileName}`);
+    core.info(`Using Archive: ${archiveFileName}`);
 
     const soupAsset = activeRelease.assets.find((asset) => {
       return asset.name == archiveFileName;
@@ -106,10 +90,10 @@ export async function run(): Promise<void> {
     }
 
     const assetUrl = soupAsset.browser_download_url;
-    console.log(`Downloading Tool: ${assetUrl}`);
+    core.info(`Downloading Tool: ${assetUrl}`);
     const soupArchivePath = await tc.downloadTool(assetUrl);
 
-    console.log(`Extracting Archive: ${soupArchivePath}`);
+    core.info(`Extracting Archive: ${soupArchivePath}`);
     let soupPath = "";
     switch (archiveExtension) {
       case "zip": {
@@ -122,16 +106,14 @@ export async function run(): Promise<void> {
         break;
       }
       default: {
-        core.error(`Unknown archive extension: ${archiveExtension}`);
+        throw new Error(`Unknown archive extension: ${archiveExtension}`);
       }
     }
 
-    console.log(`soupPath: ${soupPath}`);
+    core.info(`soupPath: ${soupPath}`);
     core.addPath(soupPath);
     core.setOutput("soupPath", soupPath);
   } catch (error) {
-    if (error instanceof Error) {
-      core.setFailed(`Error: ${error.message}`);
-    }
+    core.setFailed(error instanceof Error ? error : String(error));
   }
 }

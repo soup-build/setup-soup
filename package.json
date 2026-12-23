@@ -24,18 +24,18 @@
   },
   "homepage": "https://github.com/soup-build/setup-soup#readme",
   "dependencies": {
-    "@actions/core": "^2.0.1",
-    "@actions/github": "^6.0.1",
-    "@actions/tool-cache": "^2.0.1",
-    "typed-rest-client": "^2.1.0"
+    "@actions/core": "^3.0.1",
+    "@actions/http-client": "^4.0.1",
+    "@actions/tool-cache": "^4.0.0"
   },
+  "type": "module",
   "devDependencies": {
-    "@eslint/js": "^9.39.2",
-    "@types/node": "^24.1.0",
-    "@vercel/ncc": "^0.38.4",
-    "eslint": "^9.39.2",
-    "prettier": "^3.7.4",
-    "typescript": "^5.9.3",
-    "typescript-eslint": "^8.50.0"
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.5",
+    "@vercel/ncc": "^0.45.1",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.77.0"
   }
 }
