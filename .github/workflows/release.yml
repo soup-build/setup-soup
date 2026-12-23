@@ -1,0 +1,37 @@
+name: Update major version tag
+
+# Runs when a full release is published, pre-releases are ignored
+on:
+  release:
+    types: [released]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-major-tag
+
+jobs:
+  update-major-tag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Move the major tag to the released commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release tag '$TAG' must look like v1.2.3"
+            exit 1
+          fi
+          major="${TAG%%.*}"
+          sha="$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)"
+
+          existing="$(gh api "repos/$GH_REPO/git/matching-refs/tags/$major" --jq ".[] | select(.ref == \"refs/tags/$major\") | .ref")"
+          if [[ -n "$existing" ]]; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$major" -f sha="$sha" -F force=true
+          else
+            gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$major" -f sha="$sha"
+          fi
+          echo "Moved $major to $TAG ($sha)"
